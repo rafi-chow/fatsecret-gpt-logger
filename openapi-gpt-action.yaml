@@ -1,0 +1,85 @@
+openapi: 3.1.0
+info:
+  title: ChatGPT to FatSecret Logger
+  version: 0.1.0
+servers:
+  - url: https://YOUR-DEPLOYED-BACKEND-DOMAIN
+paths:
+  /preview-meal:
+    post:
+      operationId: previewMeal
+      summary: Preview FatSecret food matches without logging anything.
+      security:
+        - ActionKey: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LogMealRequest'
+      responses:
+        '200':
+          description: Preview result
+  /log-meal:
+    post:
+      operationId: logMeal
+      summary: Log a meal to the user's FatSecret food diary.
+      description: Use this only after estimating the meal from a user-provided food photo or user-provided food description.
+      security:
+        - ActionKey: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LogMealRequest'
+      responses:
+        '200':
+          description: Logged result
+components:
+  securitySchemes:
+    ActionKey:
+      type: apiKey
+      in: header
+      name: X-Action-Key
+  schemas:
+    LogMealRequest:
+      type: object
+      required:
+        - meal
+        - eaten_on
+        - items
+      properties:
+        meal:
+          type: string
+          enum: [breakfast, lunch, dinner, other]
+        eaten_on:
+          type: string
+          format: date
+          description: Date eaten in YYYY-MM-DD.
+        confidence:
+          type: integer
+          minimum: 0
+          maximum: 100
+        source:
+          type: string
+          default: chatgpt_photo
+        items:
+          type: array
+          minItems: 1
+          items:
+            type: object
+            required: [name]
+            properties:
+              name:
+                type: string
+                description: Food name to search in FatSecret.
+              portion:
+                type: string
+                description: Portion hint such as 1 cup, 2 slices, palm-sized.
+              grams:
+                type: number
+                description: Estimated grams if visible or known.
+              notes:
+                type: string
+                description: Visual clues, sauces, oils, brand, restaurant, uncertainty.

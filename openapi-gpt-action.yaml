@@ -3,7 +3,7 @@ info:
   title: ChatGPT to FatSecret Logger
   version: 0.1.0
 servers:
-  - url: https://YOUR-DEPLOYED-BACKEND-DOMAIN
+  - url: https://fatsecret-gpt-logger.onrender.com
 paths:
   /preview-meal:
     post:

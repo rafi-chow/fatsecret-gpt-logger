@@ -155,6 +155,58 @@ class FatSecretClient:
             token_secret=self.access_secret,
         )
 
+    def create_food(
+        self,
+        *,
+        food_name: str,
+        serving_size: str,
+        calories: float,
+        fat: float,
+        carbohydrate: float,
+        protein: float,
+        serving_amount: Optional[float] = None,
+        serving_amount_unit: str = "g",
+        brand_name: str = "Custom GPT Estimate",
+    ) -> str:
+        """Create a profile custom food and return its FatSecret food_id.
+
+        FatSecret exposes food creation as a profile/Premier method. The
+        resulting food still needs to be logged with create_food_entry.
+        """
+        if not self.access_token or not self.access_secret:
+            raise RuntimeError("Missing FATSECRET_ACCESS_TOKEN or FATSECRET_ACCESS_SECRET")
+
+        url = f"{BASE}/food/v2"
+        params: Dict[str, Any] = {
+            "brand_type": "manufacturer",
+            "brand_name": brand_name,
+            "food_name": food_name,
+            "serving_size": serving_size,
+            "calories": round(float(calories), 2),
+            "fat": round(float(fat), 2),
+            "carbohydrate": round(float(carbohydrate), 2),
+            "protein": round(float(protein), 2),
+            "format": "json",
+            "region": self.region,
+        }
+        if serving_amount is not None:
+            params["serving_amount"] = round(float(serving_amount), 2)
+            params["serving_amount_unit"] = serving_amount_unit
+
+        data = self._request_oauth1(
+            "POST",
+            url,
+            params,
+            token=self.access_token,
+            token_secret=self.access_secret,
+        )
+        food_id = data.get("food_id") if isinstance(data, dict) else None
+        if isinstance(food_id, dict):
+            food_id = food_id.get("value")
+        if not food_id:
+            raise RuntimeError(f"FatSecret custom food response did not include food_id: {data}")
+        return str(food_id)
+
 
 def servings_for(food: Dict[str, Any]) -> List[Dict[str, Any]]:
     return as_list(food.get("servings", {}).get("serving"))

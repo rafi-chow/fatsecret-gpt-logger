@@ -64,6 +64,11 @@ components:
         source:
           type: string
           default: chatgpt_photo
+        log_mode:
+          type: string
+          enum: [database, custom_food]
+          default: database
+          description: Use database to match existing FatSecret foods, or custom_food to create one custom food per item. custom_food requires nutrition estimates.
         items:
           type: array
           minItems: 1
@@ -83,3 +88,23 @@ components:
               notes:
                 type: string
                 description: Visual clues, sauces, oils, brand, restaurant, uncertainty.
+              nutrition:
+                type: object
+                description: Required only when log_mode is custom_food. Estimated nutrition for this exact item/portion.
+                required: [calories, fat, carbohydrate, protein]
+                properties:
+                  calories:
+                    type: number
+                    minimum: 0
+                  fat:
+                    type: number
+                    minimum: 0
+                    description: Fat in grams.
+                  carbohydrate:
+                    type: number
+                    minimum: 0
+                    description: Carbohydrates in grams.
+                  protein:
+                    type: number
+                    minimum: 0
+                    description: Protein in grams.

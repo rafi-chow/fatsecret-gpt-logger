@@ -27,6 +27,7 @@ Food logging usually breaks down at the same point: manually searching and choos
 - FatSecret OAuth 1.0 request signing
 - Preview endpoint for non-destructive food matching
 - Log endpoint for creating FatSecret food diary entries
+- Optional custom-food logging when exact macros are provided
 - Serving-size selection that prefers grams when available
 - Render free-tier deployment configuration
 - Unit tests for serving-matching edge cases
@@ -57,7 +58,7 @@ For more detail, see [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 | --- | --- | --- | --- |
 | `/health` | `GET` | Render health check | No |
 | `/preview-meal` | `POST` | Match foods and servings without logging | No |
-| `/log-meal` | `POST` | Match foods and create diary entries | Yes |
+| `/log-meal` | `POST` | Match foods, or create custom foods, and create diary entries | Yes |
 
 Both meal endpoints require:
 
@@ -179,6 +180,7 @@ In ChatGPT:
 - This backend is single-user by default because it uses one FatSecret access token from environment variables.
 - Do not make the GPT public unless the backend is redesigned for per-user authorization.
 - The API key protects the backend from casual misuse, but it is not a full multi-tenant auth system.
+- Custom-food creation may require FatSecret Premier API access and can clutter the FatSecret account if overused.
 
 See [SECURITY.md](SECURITY.md) for responsible handling guidance and [docs/PRIVACY_POLICY.md](docs/PRIVACY_POLICY.md) for a privacy-policy template.
 
@@ -188,6 +190,7 @@ See [SECURITY.md](SECURITY.md) for responsible handling guidance and [docs/PRIVA
 - Hidden oil, sauces, toppings, and drinks can materially change calories.
 - FatSecret search results can vary by region and database coverage.
 - Brand and restaurant foods may not scale cleanly by grams.
+- Custom-food logging requires calories, fat, carbohydrate, and protein for each item.
 - This is designed as a personal logging assistant, not a medical or dietary decision system.
 
 ## Repository layout

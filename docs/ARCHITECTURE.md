@@ -52,6 +52,19 @@ The current strategy is intentionally simple:
 
 This behavior is covered by unit tests for gram scaling and portion-word matching.
 
+## Custom-food mode
+
+The request model also supports `log_mode: "custom_food"`. In this mode, the backend creates one FatSecret profile food per logged item, then logs that newly created food as one serving.
+
+This avoids trying to bend an existing database food to fit a photo estimate, but it has important tradeoffs:
+
+- FatSecret food creation is a Premier/profile API capability.
+- Each item must include estimated calories, fat, carbohydrate, and protein.
+- Overuse can clutter the FatSecret account with one-off custom foods.
+- Macro estimates from photos are inherently approximate.
+
+For normal recognizable foods, `log_mode: "database"` remains the safer default.
+
 ## Single-user design
 
 The deployed version is configured with one FatSecret access token and secret. That makes it appropriate for a personal GPT, but not for a public GPT used by many people.

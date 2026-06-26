@@ -6,7 +6,7 @@ from dotenv import load_dotenv
 from fastapi import FastAPI, Header, HTTPException
 from pydantic import BaseModel, Field
 
-from .fatsecret_client import FatSecretClient, choose_serving
+from .fatsecret_client import FatSecretClient, choose_serving, servings_for
 
 load_dotenv()
 
@@ -17,6 +17,14 @@ app = FastAPI(
 )
 
 MealType = Literal["breakfast", "lunch", "dinner", "other"]
+LogMode = Literal["database", "custom_food"]
+
+
+class NutritionEstimate(BaseModel):
+    calories: float = Field(..., ge=0, description="Estimated calories for this item/portion")
+    fat: float = Field(..., ge=0, description="Estimated fat grams for this item/portion")
+    carbohydrate: float = Field(..., ge=0, description="Estimated carbohydrate grams for this item/portion")
+    protein: float = Field(..., ge=0, description="Estimated protein grams for this item/portion")
 
 
 class MealItem(BaseModel):
@@ -24,6 +32,10 @@ class MealItem(BaseModel):
     portion: Optional[str] = Field(None, description="Human portion hint, e.g. 1 cup, 2 slices, palm-sized")
     grams: Optional[float] = Field(None, description="Estimated grams when visible/known")
     notes: Optional[str] = Field(None, description="Any relevant visual clues, sauce/oil, brand, restaurant, etc.")
+    nutrition: Optional[NutritionEstimate] = Field(
+        None,
+        description="Required only for log_mode=custom_food. Nutrition estimate for this exact item/portion.",
+    )
 
 
 class LogMealRequest(BaseModel):
@@ -32,6 +44,10 @@ class LogMealRequest(BaseModel):
     items: List[MealItem]
     confidence: Optional[int] = Field(None, ge=0, le=100, description="GPT confidence in the photo estimate")
     source: Optional[str] = Field("chatgpt_photo", description="Where this log came from")
+    log_mode: LogMode = Field(
+        "database",
+        description="Use database to match existing FatSecret foods, or custom_food to create one custom food per item.",
+    )
 
 
 class MatchResult(BaseModel):
@@ -80,6 +96,77 @@ def match_item(client: FatSecretClient, item: MealItem) -> MatchResult:
     )
 
 
+def custom_serving_size(item: MealItem) -> str:
+    if item.portion:
+        return item.portion
+    if item.grams:
+        return f"{item.grams:g} g"
+    return "1 serving"
+
+
+def custom_food_preview(item: MealItem) -> dict:
+    missing = []
+    if item.nutrition is None:
+        missing.append("nutrition")
+    return {
+        "requested_name": item.name,
+        "serving_size": custom_serving_size(item),
+        "grams": item.grams,
+        "nutrition": item.nutrition.model_dump() if item.nutrition else None,
+        "will_create_custom_food": not missing,
+        "missing_required_fields": missing,
+    }
+
+
+def create_and_log_custom_food(client: FatSecretClient, item: MealItem, req: LogMealRequest) -> dict:
+    if item.nutrition is None:
+        raise HTTPException(
+            status_code=422,
+            detail=f"Custom food logging requires nutrition calories/fat/carbohydrate/protein for: {item.name}",
+        )
+
+    try:
+        food_id = client.create_food(
+            food_name=item.name,
+            serving_size=custom_serving_size(item),
+            serving_amount=item.grams,
+            serving_amount_unit="g",
+            calories=item.nutrition.calories,
+            fat=item.nutrition.fat,
+            carbohydrate=item.nutrition.carbohydrate,
+            protein=item.nutrition.protein,
+        )
+        food = client.get_food(food_id)
+        servings = servings_for(food)
+        if not servings:
+            raise RuntimeError(f"No servings returned for custom food_id={food_id}")
+        serving = next((s for s in servings if str(s.get("is_default", "")).lower() == "true"), servings[0])
+        serving_id = str(serving.get("serving_id"))
+        data = client.create_food_entry(
+            food_id=food_id,
+            serving_id=serving_id,
+            number_of_units=1,
+            meal=req.meal,
+            eaten_on=req.eaten_on,
+            food_entry_name=item.name,
+        )
+    except RuntimeError as exc:
+        raise HTTPException(
+            status_code=502,
+            detail=f"FatSecret custom food creation/logging failed: {exc}",
+        ) from exc
+
+    return {
+        "requested_name": item.name,
+        "created_food_id": food_id,
+        "serving_id": serving_id,
+        "serving_size": custom_serving_size(item),
+        "number_of_units": 1,
+        "nutrition": item.nutrition.model_dump(),
+        "fatsecret_response": data,
+    }
+
+
 @app.get("/health")
 def health():
     return {"ok": True}
@@ -88,12 +175,23 @@ def health():
 @app.post("/preview-meal")
 def preview_meal(req: LogMealRequest, x_action_key: Optional[str] = Header(None)):
     require_api_key(x_action_key)
+    if req.log_mode == "custom_food":
+        return {
+            "meal": req.meal,
+            "eaten_on": req.eaten_on.isoformat(),
+            "confidence": req.confidence,
+            "log_mode": req.log_mode,
+            "custom_foods": [custom_food_preview(item) for item in req.items],
+            "logged": False,
+        }
+
     client = FatSecretClient(region=os.getenv("DEFAULT_REGION", "US"))
     matches = [match_item(client, item) for item in req.items]
     return {
         "meal": req.meal,
         "eaten_on": req.eaten_on.isoformat(),
         "confidence": req.confidence,
+        "log_mode": req.log_mode,
         "matches": [m.model_dump() for m in matches],
         "logged": False,
     }
@@ -103,6 +201,18 @@ def preview_meal(req: LogMealRequest, x_action_key: Optional[str] = Header(None)
 def log_meal(req: LogMealRequest, x_action_key: Optional[str] = Header(None)):
     require_api_key(x_action_key)
     client = FatSecretClient(region=os.getenv("DEFAULT_REGION", "US"))
+
+    if req.log_mode == "custom_food":
+        logged_custom_foods = [create_and_log_custom_food(client, item, req) for item in req.items]
+        return {
+            "meal": req.meal,
+            "eaten_on": req.eaten_on.isoformat(),
+            "confidence": req.confidence,
+            "log_mode": req.log_mode,
+            "logged_count": len(logged_custom_foods),
+            "logged": logged_custom_foods,
+        }
+
     matches = [match_item(client, item) for item in req.items]
 
     logged = []
@@ -122,6 +232,7 @@ def log_meal(req: LogMealRequest, x_action_key: Optional[str] = Header(None)):
         "meal": req.meal,
         "eaten_on": req.eaten_on.isoformat(),
         "confidence": req.confidence,
+        "log_mode": req.log_mode,
         "logged_count": len(logged),
         "logged": logged,
     }

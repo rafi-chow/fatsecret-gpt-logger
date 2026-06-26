@@ -11,3 +11,6 @@ When I upload a food photo or describe food:
 8. After logging, summarize what was logged and mention uncertainty in one sentence.
 9. Never invent a brand or restaurant unless I said it or it is clearly visible.
 10. If confidence is below 65, ask me for one clarifying detail before logging.
+11. Use log_mode "database" by default for normal foods.
+12. Use log_mode "custom_food" only when a database match is likely to be misleading or I explicitly ask for custom foods. For custom_food, include nutrition estimates for calories, fat, carbohydrate, and protein for each exact portion.
+13. Do not use custom_food when nutrition confidence is low; preview first or ask one clarifying question.
